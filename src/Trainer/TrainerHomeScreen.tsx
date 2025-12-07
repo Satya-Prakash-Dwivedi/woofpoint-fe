@@ -1,237 +1,232 @@
-import React, { useState } from "react";
+
+import React, { useState, useEffect } from "react";
 import {
     View,
     Text,
     StyleSheet,
-    FlatList,
-    Image,
     SafeAreaView,
     TouchableOpacity,
     Modal,
     Alert,
+    ActivityIndicator,
+    ScrollView,
 } from "react-native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useIsFocused } from '@react-navigation/native';
 import { RootStackParamList } from "../../App";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
+import * as Animatable from "react-native-animatable";
 import { HugeiconsIcon } from '@hugeicons/react-native';
-import { Menu01Icon, Home09Icon, Calendar02Icon, BubbleChatIcon, UserCircleIcon, CancelCircleIcon, FileEditIcon, LogoutSquare02Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons';
+import { Menu01Icon, UserCircleIcon, CancelCircleIcon, FileEditIcon, LogoutSquare02Icon, ArrowRight01Icon, AddCircleIcon, PartyIcon, Award05Icon, LeftToRightListBulletIcon } from '@hugeicons/core-free-icons';
 import config from "../config";
-
-const PRIMARY = "#E97B47";
-
-const dummySummary = {
-    bookings: 3,
-    earnings: 150,
-    messages: 5,
-};
-
-const dummySessions = [
-    {
-        id: "1",
-        name: "Max",
-        time: "10:00 AM - 11:00 AM",
-        avatar: "https://i.pravatar.cc/100?img=12",
-    },
-    {
-        id: "2",
-        name: "Bella",
-        time: "1:00 PM - 2:00 PM",
-        avatar: "https://i.pravatar.cc/100?img=45",
-    },
-    {
-        id: "3",
-        name: "Charlie",
-        time: "4:00 PM - 5:00 PM",
-        avatar: "https://i.pravatar.cc/100?img=32",
-    },
-];
+import Colors from "../constants/Colors";
 
 type Props = NativeStackScreenProps<RootStackParamList, "TrainerHome">;
+
+interface Service {
+    type: string;
+    price: number;
+    duration: number;
+}
+
+interface TrainerProfileData {
+    firstName: string;
+    yearsOfExperience: number;
+    services: Service[];
+    isProfileComplete: boolean;
+    areServicesAdded: boolean;
+}
 
 const TrainerHome: React.FC<Props> = ({ navigation, route }) => {
     const { token } = route.params;
     const [isMenuVisible, setIsMenuVisible] = useState(false);
+    const [profileData, setProfileData] = useState<TrainerProfileData | null>(null);
+    const [isLoading, setIsLoading] = useState(true);
 
-    const toggleMenu = () => {
-        setIsMenuVisible(!isMenuVisible);
+    const isFocused = useIsFocused();
+
+    const fetchProfileData = async () => {
+        setIsLoading(true);
+        try {
+            const response = await axios.get(`${config.apiUrl}/trainer/profile`, {
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            const data = response.data;
+            
+            const isProfileComplete = !!(data.portfolio?.bio);
+            const areServicesAdded = data.services && data.services.length > 0;
+            
+            setProfileData({
+                firstName: data.firstName ?? "Trainer",
+                yearsOfExperience: data.businessInfo?.yearsOfExperience ?? 0,
+                services: data.services ?? [],
+                isProfileComplete,
+                areServicesAdded,
+            });
+        } catch (err) {
+            console.error("Error fetching profile data", err);
+            setProfileData({
+                firstName: "Trainer",
+                yearsOfExperience: 0,
+                services: [],
+                isProfileComplete: false,
+                areServicesAdded: false,
+            })
+        } finally {
+            setIsLoading(false);
+        }
     };
+
+    useEffect(() => {
+        if (isFocused) {
+            fetchProfileData();
+        }
+    }, [isFocused, token]);
+
+    const toggleMenu = () => setIsMenuVisible(!isMenuVisible);
 
     const handleEditProfile = () => {
         setIsMenuVisible(false);
         navigation.navigate('EditTrainerProfile', { token });
     };
+    
+    const handleNavigateToProfile = () => {
+        setIsMenuVisible(false);
+        navigation.navigate('TrainerProfile');
+    }
 
     const handleLogout = async () => {
         setIsMenuVisible(false);
-
-        Alert.alert(
-            'Logout',
-            'Are you sure you want to logout?',
-            [
-                {
-                    text: 'Cancel',
-                    style: 'cancel',
+        Alert.alert('Logout', 'Are you sure you want to logout?', [
+            { text: 'Cancel', style: 'cancel' },
+            {
+                text: 'Logout', style: 'destructive',
+                onPress: async () => {
+                    try {
+                        await axios.post(`${config.apiUrl}/auth/logout`, {}, { headers: { Authorization: `Bearer ${token}` } });
+                    } catch (error) {
+                        console.log('Logout API call failed, but continuing with local logout:', error);
+                    }
+                    await AsyncStorage.removeItem('authToken');
+                    navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
                 },
-                {
-                    text: 'Logout',
-                    style: 'destructive',
-                    onPress: async () => {
-                        try {
-                            // Call logout API
-                            await axios.post(
-                                `${config.apiUrl}/auth/logout`,
-                                {},
-                                {
-                                    headers: {
-                                        Authorization: `Bearer ${token}`,
-                                        'Content-Type': 'application/json',
-                                    },
-                                }
-                            );
-                        } catch (error) {
-                            console.log('Logout API call failed, but continuing with local logout:', error);
-                            // Continue with logout even if API call fails
-                        }
-
-                        try {
-                            // Remove token from AsyncStorage
-                            await AsyncStorage.removeItem('authToken');
-
-                            // Navigate to login screen and reset stack
-                            navigation.reset({
-                                index: 0,
-                                routes: [{ name: 'Login' }],
-                            });
-                        } catch (storageError) {
-                            console.error('Error during logout:', storageError);
-                            Alert.alert('Error', 'Failed to logout. Please try again.');
-                        }
-                    },
-                },
-            ]
-        );
+            },
+        ]);
     };
+    
+    const renderContent = () => {
+        if (isLoading) {
+            return <ActivityIndicator size="large" color={Colors.primary} style={styles.loader} />;
+        }
+
+        if (!profileData || !profileData.isProfileComplete || !profileData.areServicesAdded) {
+            return (
+                <View>
+                    <Animatable.View animation="fadeInDown" duration={800} style={styles.welcomeContainer}>
+                        <Text style={styles.welcomeTitle}>Let's Get You Set Up, {profileData?.firstName}!</Text>
+                        <Text style={styles.welcomeText}>Complete the steps below to start connecting with dog owners.</Text>
+                    </Animatable.View>
+
+                    {!profileData?.isProfileComplete && (
+                        <Animatable.View animation="fadeInUp" delay={200} duration={800}>
+                            <TouchableOpacity style={styles.card} onPress={handleEditProfile}>
+                                <View style={styles.cardIcon}><HugeiconsIcon icon={UserCircleIcon} size={32} color={Colors.white} /></View>
+                                <View style={styles.cardTextContainer}>
+                                    <Text style={styles.cardTitle}>Complete Your Profile</Text>
+                                    <Text style={styles.cardSubtitle}>Add your photo, bio, and experience.</Text>
+                                </View>
+                                <HugeiconsIcon icon={ArrowRight01Icon} size={24} color={Colors.primary} />
+                            </TouchableOpacity>
+                        </Animatable.View>
+                    )}
+                    
+                    {!profileData?.areServicesAdded && (
+                         <Animatable.View animation="fadeInUp" delay={profileData?.isProfileComplete ? 200 : 400} duration={800}>
+                            <TouchableOpacity style={styles.card} onPress={handleEditProfile}>
+                                <View style={[styles.cardIcon, { backgroundColor: Colors.secondary }]}><HugeiconsIcon icon={AddCircleIcon} size={32} color={Colors.white} /></View>
+                                <View style={styles.cardTextContainer}>
+                                    <Text style={styles.cardTitle}>Add Your Services</Text>
+                                    <Text style={styles.cardSubtitle}>Define the training you offer and your rates.</Text>
+                                </View>
+                                <HugeiconsIcon icon={ArrowRight01Icon} size={24} color={Colors.secondary} />
+                            </TouchableOpacity>
+                        </Animatable.View>
+                    )}
+                </View>
+            );
+        }
+
+        return (
+            <ScrollView showsVerticalScrollIndicator={false}>
+                <Animatable.View animation="fadeIn" duration={800}>
+                    <View style={styles.dashboardHeader}>
+                        <Text style={styles.dashboardTitle}>Welcome, {profileData.firstName}!</Text>
+                        <Text style={styles.dashboardSubtitle}>Here's a summary of your profile.</Text>
+                    </View>
+
+                    <View style={styles.statCard}>
+                        <View style={styles.statIcon}><HugeiconsIcon icon={Award05Icon} /></View>
+                        <View>
+                            <Text style={styles.statValue}>{profileData.yearsOfExperience}+ Years</Text>
+                            <Text style={styles.statLabel}>Of Experience</Text>
+                        </View>
+                    </View>
+                    
+                    <View style={styles.serviceSection}>
+                        <View style={styles.serviceHeader}>
+                             <HugeiconsIcon icon={LeftToRightListBulletIcon} />
+                            <Text style={styles.sectionTitle}>Your Services</Text>
+                        </View>
+                        {profileData.services && profileData.services.length > 0 ? (
+                            profileData.services.map((service, index) => (
+                                <View key={index} style={styles.serviceCard}>
+                                    <Text style={styles.serviceName}>{service.type}</Text>
+                                    <Text style={styles.serviceDetails}>${service.price} / {service.duration} mins</Text>
+                                </View>
+                            ))
+                        ) : (
+                            <Text>No services added yet.</Text>
+                        )}
+                    </View>
+                </Animatable.View>
+            </ScrollView>
+        )
+    }
 
     return (
         <SafeAreaView style={styles.container}>
-            {/* Header */}
             <View style={styles.header}>
-                {/* <View style={{ width: 28 }} /> */}
-                <Text style={styles.headerTitle}>Summary</Text>
-
-                {/* Hamburger Icon */}
+                <Text style={styles.headerTitle}>Dashboard</Text>
                 <TouchableOpacity onPress={toggleMenu} style={styles.menuButton}>
-                    <HugeiconsIcon
-                        icon={Menu01Icon}
-                        size={30}
-                        strokeWidth={1.5}
-                    />
+                    <HugeiconsIcon icon={Menu01Icon} size={25} strokeWidth={1.5} color={Colors.heading} />
                 </TouchableOpacity>
             </View>
 
-            {/* Summary */}
-            <View style={styles.summaryContainer}>
-                <View style={styles.summaryCard}>
-                    <Text style={styles.summaryLabel}>Today's Bookings</Text>
-                    <Text style={styles.summaryValue}>{dummySummary.bookings}</Text>
-                </View>
-                <View style={styles.summaryCard}>
-                    <Text style={styles.summaryLabel}>Earnings</Text>
-                    <Text style={styles.summaryValue}>${dummySummary.earnings}</Text>
-                </View>
-                <View style={[styles.summaryCard, { flex: 1 }]}>
-                    <Text style={styles.summaryLabel}>Messages</Text>
-                    <Text style={styles.summaryValue}>{dummySummary.messages}</Text>
-                </View>
-            </View>
+            <View style={styles.content}>{renderContent()}</View>
 
-            {/* Upcoming */}
-            <Text style={styles.sectionTitle}>Upcoming Sessions</Text>
-            <FlatList
-                data={dummySessions}
-                keyExtractor={(item) => item.id}
-                renderItem={({ item }) => (
-                    <View style={styles.sessionCard}>
-                        <Image source={{ uri: item.avatar }} style={styles.avatar} />
-                        <View>
-                            <Text style={styles.sessionName}>
-                                Training Session with {item.name}
-                            </Text>
-                            <Text style={styles.sessionTime}>{item.time}</Text>
-                        </View>
-                    </View>
-                )}
-            />
-
-            {/* Bottom Nav */}
-            <View style={styles.navBar}>
-                <TouchableOpacity>
-                    <HugeiconsIcon
-                        icon={Home09Icon}
-                        size={30}
-                        strokeWidth={1.5}
-                        color="black"
-                    />
-                </TouchableOpacity>
-                <TouchableOpacity>
-                    <HugeiconsIcon
-                        icon={Calendar02Icon}
-                        size={30}
-                        strokeWidth={1.5}
-                        color="black" />
-                </TouchableOpacity>
-                {/* <TouchableOpacity>
-                    <HugeiconsIcon
-                        icon={BubbleChatIcon}
-                        size={30}
-                        strokeWidth={1.5}
-                        color="black" />
-                </TouchableOpacity> */}
-                <TouchableOpacity onPress={() => navigation.navigate("TrainerProfile")}>
-                    <HugeiconsIcon
-                        icon={UserCircleIcon}
-                        size={30}
-                        strokeWidth={1.5}
-                        color="black" />
-                </TouchableOpacity>
-            </View>
-
-            {/* Hamburger Menu Modal */}
-            <Modal
-                animationType="fade"
-                transparent={true}
-                // backdropColor={'black'}
-                visible={isMenuVisible}
-                onRequestClose={() => setIsMenuVisible(false)}
-            >
-                <TouchableOpacity
-                    style={styles.modalOverlay}
-                    onPress={() => setIsMenuVisible(false)}
-                    activeOpacity={1}
-                >
+            <Modal animationType="fade" transparent={true} visible={isMenuVisible} onRequestClose={toggleMenu}>
+                <TouchableOpacity style={styles.modalOverlay} onPress={toggleMenu} activeOpacity={1}>
                     <View style={styles.menuContainer}>
                         <View style={styles.menuHeader}>
                             <Text style={styles.menuTitle}>Menu</Text>
-                            <TouchableOpacity onPress={() => setIsMenuVisible(false)}>
-                                <HugeiconsIcon icon={CancelCircleIcon} />
-                            </TouchableOpacity>
+                            <TouchableOpacity onPress={toggleMenu}><HugeiconsIcon icon={CancelCircleIcon} /></TouchableOpacity>
                         </View>
-
                         <View style={styles.menuItems}>
+                            <TouchableOpacity style={styles.menuItem} onPress={handleNavigateToProfile}>
+                                <HugeiconsIcon icon={UserCircleIcon} size={20} />
+                                <Text style={styles.menuItemText}>View Profile</Text>
+                                <HugeiconsIcon icon={ArrowRight01Icon} />
+                            </TouchableOpacity>
                             <TouchableOpacity style={styles.menuItem} onPress={handleEditProfile}>
                                 <HugeiconsIcon icon={FileEditIcon} />
                                 <Text style={styles.menuItemText}>Edit Profile</Text>
                                 <HugeiconsIcon icon={ArrowRight01Icon} />
                             </TouchableOpacity>
-
                             <TouchableOpacity style={styles.menuItem} onPress={handleLogout}>
-                                <HugeiconsIcon icon={LogoutSquare02Icon} color={PRIMARY} />
-                                <Text style={[styles.menuItemText, { color: PRIMARY }]}>Logout</Text>
-                                <HugeiconsIcon
-                                    icon={ArrowRight01Icon}
-                                    color={PRIMARY}
-                                />
+                                <HugeiconsIcon icon={LogoutSquare02Icon} />
+                                <Text style={[styles.menuItemText, { color: Colors.primary }]}>Logout</Text>
+                                <HugeiconsIcon icon={ArrowRight01Icon} />
                             </TouchableOpacity>
                         </View>
                     </View>
@@ -244,108 +239,38 @@ const TrainerHome: React.FC<Props> = ({ navigation, route }) => {
 export default TrainerHome;
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: "#fff" },
-    header: {
-        flexDirection: "row",
-        justifyContent: "center",
-        alignItems: "center",
-        padding: 16,
-    },
-    headerTitle: { fontSize: 18, fontWeight: "600", position: 'absolute', left: 0, right: 0, textAlign: 'center' },
-    menuButton: {
-        marginLeft: "auto",
-    },
-    sectionTitle: { fontSize: 18, fontWeight: "700", marginLeft: 16, marginTop: 8 },
-    summaryContainer: {
-        flexDirection: "row",
-        margin: 16,
-        justifyContent: "space-between",
-    },
-    summaryCard: {
-        flex: 1,
-        backgroundColor: "#fff",
-        borderRadius: 12,
-        padding: 16,
-        marginHorizontal: 4,
-        shadowColor: "#000",
-        shadowOpacity: 0.1,
-        shadowOffset: { width: 0, height: 2 },
-        shadowRadius: 4,
-        elevation: 2,
-    },
-    summaryLabel: { fontSize: 14, color: "#555" },
-    summaryValue: { fontSize: 20, fontWeight: "700", marginTop: 8 },
-    sessionCard: {
-        flexDirection: "row",
-        alignItems: "center",
-        padding: 16,
-        marginHorizontal: 16,
-        marginVertical: 8,
-        backgroundColor: "#fff",
-        borderRadius: 12,
-        shadowColor: "#000",
-        shadowOpacity: 0.05,
-        shadowOffset: { width: 0, height: 1 },
-        shadowRadius: 2,
-        elevation: 1,
-    },
-    avatar: { width: 50, height: 50, borderRadius: 25, marginRight: 12 },
-    sessionName: { fontSize: 16, fontWeight: "600" },
-    sessionTime: { fontSize: 14, color: "#777" },
-    navBar: {
-        flexDirection: "row",
-        justifyContent: "space-around",
-        paddingVertical: 12,
-        borderTopWidth: 1,
-        borderColor: "#eee",
-    },
-
-    // Hamburger Menu Styles
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.5)',
-        justifyContent: 'flex-start',
-    },
-    menuContainer: {
-        backgroundColor: '#fff',
-        marginTop: 80,
-        marginHorizontal: 20,
-        borderRadius: 12,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.25,
-        shadowRadius: 4,
-        elevation: 5,
-    },
-    menuHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: 20,
-        borderBottomWidth: 1,
-        borderBottomColor: '#f0f0f0',
-    },
-    menuTitle: {
-        fontSize: 18,
-        fontWeight: '600',
-        color: '#333',
-    },
-    menuItems: {
-        paddingVertical: 10,
-    },
-    menuItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingVertical: 15,
-        borderRadius: 8,
-        marginHorizontal: 10,
-    },
-    menuItemText: {
-        flex: 1,
-        fontSize: 16,
-        color: '#333',
-        fontWeight: '500',
-        marginLeft: 5
-    },
+    container: { flex: 1, backgroundColor: Colors.background },
+    loader: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+    header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, paddingTop: 20, paddingBottom: 10 },
+    headerTitle: { fontSize: 20, fontWeight: "bold", color: Colors.heading, fontFamily: "SF-Pro-Rounded-Bold" },
+    menuButton: {},
+    content: { flex: 1, paddingHorizontal: 20, paddingTop: 10 },
+    welcomeContainer: { marginBottom: 30, alignItems: 'center', paddingHorizontal: 10 },
+    welcomeTitle: { fontSize: 26, fontFamily: "SF-Pro-Rounded-Bold", color: Colors.heading, textAlign: 'center', marginBottom: 8 },
+    welcomeText: { fontSize: 16, color: Colors.paragraph, textAlign: 'center', lineHeight: 24 },
+    card: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.white, borderRadius: 16, padding: 20, marginBottom: 20, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 10, elevation: 4 },
+    cardIcon: { width: 50, height: 50, borderRadius: 25, justifyContent: 'center', alignItems: 'center', marginRight: 15, backgroundColor: Colors.primary },
+    cardTextContainer: { flex: 1 },
+    cardTitle: { fontSize: 17, fontFamily: "SF-Pro-Rounded-Semibold", color: Colors.heading, marginBottom: 2 },
+    cardSubtitle: { fontSize: 14, color: Colors.paragraph, lineHeight: 20 },
+    dashboardHeader: { paddingVertical: 10, marginBottom: 20 },
+    dashboardTitle: { fontSize: 26, fontFamily: "SF-Pro-Rounded-Bold", color: Colors.heading, marginBottom: 4 },
+    dashboardSubtitle: { fontSize: 16, color: Colors.paragraph },
+    statCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.white, borderRadius: 16, padding: 20, marginBottom: 25 },
+    statIcon: { marginRight: 15, backgroundColor: 'rgba(233, 123, 71, 0.1)', padding: 12, borderRadius: 12 },
+    statValue: { fontSize: 20, color: Colors.heading, fontWeight: 'bold' },
+    statLabel: { fontSize: 14, color: Colors.paragraph, marginTop: 2 },
+    sectionTitle: { fontSize: 20, fontFamily: "SF-Pro-Rounded-Semibold", color: Colors.heading, marginLeft: 8 },
+    serviceSection: { marginBottom: 20 },
+    serviceHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 15 },
+    serviceCard: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: Colors.white, borderRadius: 12, padding: 15, marginBottom: 10 },
+    serviceName: { fontSize: 16, fontWeight: '600', color: Colors.paragraph },
+    serviceDetails: { fontSize: 15, color: Colors.primary, fontWeight: '500' },
+    modalOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
+    menuContainer: { backgroundColor: Colors.white, position: 'absolute', right: 10, top: 80, width: 250, borderRadius: 12, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 5 },
+    menuHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: Colors.border },
+    menuTitle: { fontSize: 18, fontWeight: '600', color: Colors.heading },
+    menuItems: { padding: 8 },
+    menuItem: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 8 },
+    menuItemText: { flex: 1, fontSize: 16, color: Colors.paragraph, fontWeight: '500', marginLeft: 12 },
 });
